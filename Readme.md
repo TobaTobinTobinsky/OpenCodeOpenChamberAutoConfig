@@ -28,19 +28,15 @@
 
 
 
-| PANTALLA DE INICIO | CONFIGURACIÓN |
+!\[Screen imagen 1](./img/Screenshot\_1.png)
 
-| :---: | :---: |
+!\[Screen imagen 2](./img/Screenshot\_2.png)
 
-| !\[Main Interface](./img/Screenshot\_1.png) | !\[Config Panel](./img/Screenshot\_2.png) |
+!\[Screen imagen 3](./img/Screenshot\_3.png)
 
+!\[Screen imagen 4](./img/Screenshot\_4.png)
 
-
-| SELECCIÓN DE PROVEEDOR | MONITOR DE SISTEMA | ESTADO ONLINE |
-
-| :---: | :---: | :---: |
-
-| !\[Provider](./img/Screenshot\_3.png) | !\[Log Monitor](./img/Screenshot\_4.png) | !\[Status](./img/Screenshot\_5.png) |
+!\[Screen imagen 5](./img/Screenshot\_5.png)
 
 
 
