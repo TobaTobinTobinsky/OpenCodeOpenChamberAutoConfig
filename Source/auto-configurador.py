@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
 File Name: auto-configurador.py
-Descripción: Interfaz gráfica de usuario (GUI) de estilo retro para la instalación,
-             configuración y gestión del servidor OpenCode y OpenChamber.
+Descripción: Interfaz gráfica de estilo retro para la gestión del servidor OpenCode.
+             Correcciones: Eliminación de password forzado y soporte para JSONC (comentarios).
 Author: TobaTobinTobinsky
 Date: 21/06/2026
-Version: 6.4
+Version: 6.5
 License: MIT License
 """
 
@@ -16,26 +16,15 @@ import subprocess
 import threading
 import tkinter as tk
 from tkinter import scrolledtext, ttk
-import urllib.request
 import re
 
 class PanelControlMarciano:
-    """
-    Clase principal que representa el panel de control de OpenCode.
-    Gestiona la interfaz gráfica, la instalación de dependencias y la ejecución
-    del servidor de inteligencia artificial.
-    """
     def __init__(self):
-        """
-        Inicializa la ventana principal, define la paleta de colores,
-        configura las rutas de entorno y arranca la interfaz gráfica.
-        """
         self.root = tk.Tk()
-        self.root.title("👽 OpenCode - CONTROL PANEL v6.4 👽")
+        self.root.title("👽 OpenCode - CONTROL PANEL v6.5 👽")
         self.root.geometry("1000x700")
         self.root.configure(bg="black")
 
-        # Paleta de Colores Arcaica Original
         self.verde_marte = "#00FF00"
         self.azul_marte = "#00BCFF"
         self.amarillo_marte = "#FFFF00"
@@ -43,19 +32,15 @@ class PanelControlMarciano:
         self.fuente_retro = ("Courier New", 10, "bold")
         self.fuente_titulo = ("Courier New", 12, "bold")
 
-        # Configuración de rutas de directorios del sistema
         self.config_dir = os.path.join(os.environ.get("USERPROFILE", ""), ".config", "opencode")
         self.app_data = os.environ.get("APPDATA", "")
         self.servidor_proceso = None
 
         self.crear_interfaz()
         self.mensaje_bienvenida()
-
-        # Protocolo para asegurar el cierre limpio de subprocesos al salir
         self.root.protocol("WM_DELETE_WINDOW", self.cerrar_todo)
 
     def log(self, texto):
-        """Escribe un mensaje en la consola de registro."""
         self.txt_log.configure(state='normal')
         self.txt_log.insert(tk.END, texto + "\n")
         self.txt_log.see(tk.END)
@@ -63,7 +48,6 @@ class PanelControlMarciano:
         self.root.update()
 
     def crear_boton_arcaico(self, parent, text, color, command):
-        """Crea un botón con diseño retro."""
         btn = tk.Button(
             parent, text=text, font=self.fuente_retro,
             bg="black", fg=color,
@@ -77,7 +61,6 @@ class PanelControlMarciano:
         return btn
 
     def crear_interfaz(self):
-        """Construye la estructura visual de la aplicación."""
         header = tk.Frame(self.root, bg="black")
         header.pack(fill="x", pady=5)
         tk.Label(header, text="="*80, bg="black", fg=self.azul_marte).pack()
@@ -88,26 +71,20 @@ class PanelControlMarciano:
         container = tk.Frame(self.root, bg="black")
         container.pack(fill="both", expand=True, padx=10, pady=5)
 
-        # SIDEBAR
         self.sidebar = tk.LabelFrame(container, text="[ ACCIONES ]", font=self.fuente_retro,
                                      bg="black", fg=self.verde_marte, bd=2, relief="groove")
         self.sidebar.pack(side="left", fill="y", padx=5, pady=5)
 
-        self.btn_setup = self.crear_boton_arcaico(
-            self.sidebar, "[ 1. INSTALAR/REPARAR ]", self.verde_marte, self.ejecutar_setup_hilo
-        )
+        self.btn_setup = self.crear_boton_arcaico(self.sidebar, "[ 1. INSTALAR/REPARAR ]", self.verde_marte, self.ejecutar_setup_hilo)
         self.btn_setup.pack(fill="x", padx=10, pady=15)
 
-        self.btn_serve = self.crear_boton_arcaico(
-            self.sidebar, "[ 2. INICIAR SERVIDOR ]", self.azul_marte, self.popup_config_servidor
-        )
+        self.btn_serve = self.crear_boton_arcaico(self.sidebar, "[ 2. INICIAR SERVIDOR ]", self.azul_marte, self.popup_config_servidor)
         self.btn_serve.pack(fill="x", padx=10, pady=15)
 
         tk.Label(self.sidebar, text="\n[ ESTADO ]", font=self.fuente_retro, bg="black", fg=self.amarillo_marte).pack()
         self.lbl_status = tk.Label(self.sidebar, text="OFFLINE", font=self.fuente_retro, bg="black", fg="red")
         self.lbl_status.pack()
 
-        # CONSOLA
         self.panel_log = tk.LabelFrame(container, text="[ SYSTEM MONITOR ]", font=self.fuente_retro,
                                        bg="black", fg=self.azul_marte, bd=2, relief="groove")
         self.panel_log.pack(side="right", fill="both", expand=True, padx=5, pady=5)
@@ -139,7 +116,7 @@ class PanelControlMarciano:
         combo['values'] = ("opencode-zen", "lmstudio", "ollama", "openai", "anthropic")
         combo.pack(pady=5)
 
-        tk.Label(popup, text="Password / Token:", font=self.fuente_retro, bg="#050505", fg=self.verde_marte).pack(pady=(10,0))
+        tk.Label(popup, text="Password / Token (Opcional):", font=self.fuente_retro, bg="#050505", fg=self.verde_marte).pack(pady=(10,0))
         ent_token = tk.Entry(popup, font=self.fuente_retro, bg="black", fg=self.verde_marte, show="*", bd=3)
         ent_token.pack(pady=5, padx=30, fill="x")
 
@@ -150,16 +127,6 @@ class PanelControlMarciano:
 
         btn_go = self.crear_boton_arcaico(popup, "[ ACTIVAR SERVICIO ]", self.azul_marte, ok)
         btn_go.pack(pady=30)
-
-    def liberar_puerto(self, puerto):
-        try:
-            comando = f'netstat -ano | findstr :{puerto}'
-            resultado = subprocess.check_output(comando, shell=True).decode()
-            pids = set(re.findall(r'\s+(\d+)\s*$', resultado, re.MULTILINE))
-            for pid in pids:
-                self.log(f"[*] Puerto {puerto} en uso. Taskkill PID: {pid}")
-                subprocess.run(f"taskkill /F /PID {pid}", shell=True, capture_output=True)
-        except: pass
 
     def ejecutar_setup_hilo(self):
         threading.Thread(target=self.core_setup_logic, daemon=True).start()
@@ -204,35 +171,48 @@ class PanelControlMarciano:
                         data = {}
                         if os.path.exists(s_path):
                             with open(s_path, "r", encoding="utf-8", errors="ignore") as f:
-                                raw = re.sub(r',(\s*[}\]])', r'\1', f.read())
-                                data = json.loads(raw) if raw.strip() else {}
+                                raw_content = f.read()
+                                # FIX: Proteger strings (como URLs) y eliminar comentarios JSONC
+                                content_clean = re.sub(r'("(?:\\.|[^"\\])*")|//.*|/\*[\s\S]*?\*/', lambda m: m.group(1) if m.group(1) else '', raw_content)
+                                # FIX: Eliminar trailing commas (comas finales) antes del cierre de objetos/arreglos
+                                content_clean = re.sub(r',(\s*[}\]])', r'\1', content_clean)
+                                data = json.loads(content_clean) if content_clean.strip() else {}
+
                         data["openchamber.apiUrl"] = api_url
                         with open(s_path, "w", encoding="utf-8") as f:
                             json.dump(data, f, indent=4)
                         self.log(f"      -> Configurado: {folder}")
-                    except: pass
+                    except Exception as e:
+                        self.log(f"      [!] Error inyectando en {folder}: {str(e)}")
         self.log("[6/6] Setup terminado.")
 
     def iniciar_servidor_final(self, provider, token):
-        """Inicia el servidor asegurando que el CWD sea el directorio de configuración."""
         if self.servidor_proceso:
             subprocess.run(f"taskkill /F /T /PID {self.servidor_proceso.pid}", shell=True, capture_output=True)
 
-        self.liberar_puerto(54009)
+        # Liberar puerto
+        try:
+            res = subprocess.check_output(f'netstat -ano | findstr :54009', shell=True).decode()
+            for pid in set(re.findall(r'\s+(\d+)\s*$', res, re.MULTILINE)):
+                subprocess.run(f"taskkill /F /PID {pid}", shell=True, capture_output=True)
+        except: pass
 
         def run():
             env = os.environ.copy()
-            env["OPENCODE_SERVER_PASSWORD"] = token if token else "marte123"
-
+            # FIX: Solo establecer password si el usuario lo provee explícitamente
             if token:
-                self.log(f"[*] Autenticando en {provider}...")
+                env["OPENCODE_SERVER_PASSWORD"] = token
+                self.log(f"[*] Autenticando en {provider} con token...")
                 cmd_login = f"opencode providers login --provider {provider}"
                 p_login = subprocess.Popen(cmd_login, shell=True, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                            text=True, cwd=self.config_dir)
                 p_login.communicate(input=token)
+            else:
+                # Si no hay token, nos aseguramos de que la variable no exista para permitir acceso libre
+                env.pop("OPENCODE_SERVER_PASSWORD", None)
+                self.log("[*] Iniciando servidor sin contraseña (Acceso Local)...")
 
-            self.log("[*] Iniciando servidor en puerto 54009...")
             self.servidor_proceso = subprocess.Popen(
                 "opencode serve --port 54009",
                 shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -240,16 +220,13 @@ class PanelControlMarciano:
             )
 
             self.lbl_status.config(text="ONLINE", fg=self.verde_marte)
-
             for line in iter(self.servidor_proceso.stdout.readline, ""):
                 self.log(f" [SRV] {line.strip()}")
-
             self.lbl_status.config(text="OFFLINE", fg="red")
 
         threading.Thread(target=run, daemon=True).start()
 
     def cerrar_todo(self):
-        """Cierra la aplicación y mata los subprocesos."""
         if self.servidor_proceso:
             subprocess.run(f"taskkill /F /T /PID {self.servidor_proceso.pid}", shell=True, capture_output=True)
         self.root.destroy()

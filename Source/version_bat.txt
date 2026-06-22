@@ -1,0 +1,269 @@
+@echo off
+SETLOCAL EnableDelayedExpansion
+title OpenCode - Setup Universal v6.0
+color 0b
+
+echo ====================================================
+echo    OPENCODE + OPENCHAMBER - SETUP UNIVERSAL v6.0
+echo ====================================================
+echo.
+
+:: Guardar directorio original para restaurar despues
+set "ORIGINAL_DIR=%CD%"
+
+:: =====================================================
+:: FASE 1: VERIFICAR NODE.JS
+:: =====================================================
+echo [1/7] Verificando Node.js...
+where node >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [!] ERROR: Node.js no detectado.
+    echo     Descarga Node.js: https://nodejs.org/
+    echo.
+    pause
+    exit /b
+)
+call npm -v >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [!] ERROR: NPM no detectado.
+    echo     Reinstala Node.js: https://nodejs.org/
+    echo.
+    pause
+    exit /b
+)
+echo       OK
+echo.
+
+:: =====================================================
+:: FASE 2: INSTALAR CLI GLOBAL
+:: =====================================================
+echo [2/7] Verificando OpenCode CLI...
+where opencode >nul 2>&1
+if %errorlevel% neq 0 (
+    echo       Instalando opencode-ai globalmente...
+    call npm install -g opencode-ai@latest
+    if %errorlevel% neq 0 (
+        echo [!] ERROR: Fallo la instalacion global de opencode-ai.
+        echo     Intenta ejecutar este .bat como Administrador.
+        echo.
+        pause
+        exit /b
+    )
+) else (
+    echo       OK - Ya instalado
+)
+echo.
+
+:: =====================================================
+:: FASE 3: INSTALAR PLUGINS Y DEPENDENCIAS
+:: =====================================================
+echo [3/7] Configurando plugins y dependencias...
+set "CONFIG_DIR=%USERPROFILE%\.config\opencode"
+
+:: Crear directorio si no existe
+if not exist "%CONFIG_DIR%" (
+    mkdir "%CONFIG_DIR%"
+    echo       Directorio de configuracion creado.
+)
+
+:: Cambiar al directorio de config para npm
+cd /d "%CONFIG_DIR%"
+
+:: Inicializar package.json si no existe (evita errores de npm install)
+if not exist "%CONFIG_DIR%\package.json" (
+    echo       Inicializando package.json...
+    call npm init -y >nul 2>&1
+)
+
+:: Instalar plugins + SDK de compatibilidad (critico para LM Studio)
+echo       Instalando plugins y SDK...
+call npm install opencode-lmstudio@latest opencode-ollama@latest @ai-sdk/openai-compatible@latest 2>nul
+if %errorlevel% neq 0 (
+    echo [!] AVISO: Algunos paquetes fallaron. Reintentando uno a uno...
+    call npm install opencode-lmstudio@latest 2>nul
+    call npm install opencode-ollama@latest 2>nul
+    call npm install @ai-sdk/openai-compatible@latest 2>nul
+)
+echo       OK - Plugins instalados
+echo.
+
+:: Restaurar directorio original
+cd /d "%ORIGINAL_DIR%"
+
+:: =====================================================
+:: FASE 4: GENERAR opencode.json (CONFIGURACION CORE)
+:: Esto es CRITICO: sin este archivo, el plugin
+:: opencode-lmstudio no sabe como conectar a LM Studio.
+:: =====================================================
+echo [4/7] Configurando opencode.json...
+
+set "OPENCODE_JSON=%CONFIG_DIR%\opencode.json"
+
+:: Verificar si ya existe un opencode.json valido
+if exist "%OPENCODE_JSON%" (
+    findstr /C:"lmstudio" "%OPENCODE_JSON%" >nul 2>&1
+    if !errorlevel! equ 0 (
+        echo       OK - Configuracion existente detectada
+        goto :skip_opencode_json
+    )
+)
+
+:: Generar opencode.json completo con provider de LM Studio
+:: Usamos PowerShell para escribir JSON limpio (evita problemas de encoding)
+powershell -NoProfile -Command ^
+  "$json = @{" ^
+  "  '$schema' = 'https://opencode.ai/config.json';" ^
+  "  'plugin' = @('opencode-lmstudio@latest', 'opencode-ollama@latest');" ^
+  "  'provider' = @{" ^
+  "    'lmstudio' = @{" ^
+  "      'npm' = '@ai-sdk/openai-compatible';" ^
+  "      'name' = 'LM Studio (local)';" ^
+  "      'options' = @{" ^
+  "        'baseURL' = 'http://127.0.0.1:1234/v1';" ^
+  "        'apiKey' = 'lmstudio'" ^
+  "      }" ^
+  "    }" ^
+  "  }" ^
+  "};" ^
+  "$json | ConvertTo-Json -Depth 5 | Set-Content -Path '%OPENCODE_JSON%' -Encoding UTF8"
+
+if %errorlevel% equ 0 (
+    echo       OK - opencode.json generado correctamente
+) else (
+    echo [!] AVISO: No se pudo generar opencode.json via PowerShell.
+    echo     Generando con metodo alternativo...
+    (
+        echo {
+        echo   "$schema": "https://opencode.ai/config.json",
+        echo   "plugin": [
+        echo     "opencode-lmstudio@latest",
+        echo     "opencode-ollama@latest"
+        echo   ],
+        echo   "provider": {
+        echo     "lmstudio": {
+        echo       "npm": "@ai-sdk/openai-compatible",
+        echo       "name": "LM Studio (local)",
+        echo       "options": {
+        echo         "baseURL": "http://127.0.0.1:1234/v1",
+        echo         "apiKey": "lmstudio"
+        echo       }
+        echo     }
+        echo   }
+        echo }
+    ) > "%OPENCODE_JSON%"
+    echo       OK - opencode.json generado (metodo alternativo)
+)
+
+:skip_opencode_json
+echo.
+
+:: =====================================================
+:: FASE 5: CONFIGURAR OPENCHAMBER EN TODOS LOS EDITORES
+:: Usa inline PowerShell con ^ continuations (mas fiable
+:: que generar .ps1 temporal con echo batch).
+:: Detection robusta: Fase A (patrones conocidos) + Fase B
+:: (escaneo generico de toda carpeta con User\settings.json).
+:: Sanitiza trailing commas antes de ConvertFrom-Json para
+:: evitar "Primitivo JSON no valido" en PowerShell 5.1.
+:: =====================================================
+echo [5/7] Configurando OpenChamber en editores...
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$apiUrl='http://127.0.0.1:54009';$appData=$env:APPDATA;$configured=0;$foundEditors=@();" ^
+  "foreach ($p in @('Code*','Antigravity*','*Cursor*','*Windsurf*','*Copilot*')){" ^
+  "  $dirs=Get-ChildItem -Path $appData -Directory -Filter $p -ErrorAction SilentlyContinue;" ^
+  "  foreach ($d in $dirs){$u=Join-Path $d.FullName 'User';if(Test-Path $u){$foundEditors+=[PSCustomObject]@{Name=$d.Name;SettingsFile=Join-Path $u 'settings.json'}}}}" ^
+  "$allDirs=Get-ChildItem -Path $appData -Directory -ErrorAction SilentlyContinue;" ^
+  "foreach ($d in $allDirs){$s=Join-Path $d.FullName 'User\settings.json';" ^
+  "  if(Test-Path $s){$e=@($foundEditors|Where-Object{$_.Name -eq $d.Name});if(-not $e){$foundEditors+=[PSCustomObject]@{Name=$d.Name;SettingsFile=$s;UserDir=Join-Path $d.FullName 'User'}}}}" ^
+  "foreach ($ed in $foundEditors){Write-Host ('      Encontrado: '+$ed.Name);" ^
+  "  try{$sf=$ed.SettingsFile;if(Test-Path $sf){$raw=Get-Content $sf -Raw -ErrorAction Stop;" ^
+  "    if($raw -and $raw.Trim().Length -gt 0){$san=$raw -replace ',(\s*[}\]])','$1';" ^
+  "      try{$json=$san|ConvertFrom-Json -ErrorAction Stop}catch{Write-Host '        AVISO: settings.json corrupto, creando nuevo.';$json=New-Object PSObject}}" ^
+  "    else{$json=New-Object PSObject}}else{$json=New-Object PSObject};" ^
+  "    if($json.PSObject.Properties['openchamber.apiUrl']){$json.'openchamber.apiUrl'=$apiUrl}else{$json|Add-Member -NotePropertyName 'openchamber.apiUrl' -NotePropertyValue $apiUrl -Force};" ^
+  "    $json|ConvertTo-Json -Depth 20|Set-Content $sf -Encoding UTF8;Write-Host ('        OK: apuntando a '+$apiUrl);$configured++}" ^
+  "  catch{Write-Host ('        AVISO: No se pudo modificar settings.json de '+$ed.Name);Write-Host ('        Error: '+$_.Exception.Message)}}" ^
+  "if($configured -eq 0){Write-Host '      [!] No se encontro ningun editor compatible.';Write-Host '          Verifica que tu editor este instalado en: '+$appData;Write-Host '          O configura manualmente: openchamber.apiUrl = '+$apiUrl};exit $configured"
+
+:: Capturar si se configuro al menos un editor
+if %errorlevel% gtr 0 set "CONFIGURED=1"
+echo.
+
+:: =====================================================
+:: FASE 6: VERIFICAR LM STUDIO
+:: =====================================================
+echo [6/7] Verificando LM Studio...
+
+:: Comprobar si LM Studio tiene el servidor activo en el puerto 1234
+powershell -NoProfile -Command ^
+  "try {" ^
+  "  $response = Invoke-RestMethod -Uri 'http://127.0.0.1:1234/v1/models' -TimeoutSec 3 -ErrorAction Stop;" ^
+  "  if ($response.data -and $response.data.Count -gt 0) {" ^
+  "    Write-Host ('      OK - LM Studio detectado con ' + $response.data.Count + ' modelo(s):');" ^
+  "    foreach ($m in $response.data) {" ^
+  "      Write-Host ('        - ' + $m.id);" ^
+  "    }" ^
+  "    exit 0;" ^
+  "  } else {" ^
+  "    Write-Host '      LM Studio responde pero no tiene modelos cargados.';" ^
+  "    Write-Host '      Carga un modelo en LM Studio antes de continuar.';" ^
+  "    exit 1;" ^
+  "  }" ^
+  "} catch {" ^
+  "  Write-Host '[!] LM Studio no detectado en puerto 1234.';" ^
+  "  Write-Host '    Asegurate de:';" ^
+  "  Write-Host '    1. Abrir LM Studio';" ^
+  "  Write-Host '    2. Ir a la pestana Developer (icono <->)';" ^
+  "  Write-Host '    3. Activar el servidor local (Start Server)';" ^
+  "  Write-Host '    4. Cargar al menos un modelo';" ^
+  "  exit 1;" ^
+  "}"
+
+set "LMSTUDIO_STATUS=%errorlevel%"
+echo.
+
+:: =====================================================
+:: FASE 7: LOGIN ZEN + INICIAR SERVIDOR
+:: =====================================================
+echo [7/7] Verificando sesion de Zen...
+echo       Si no tienes cuenta Zen, puedes saltar esto
+echo       cerrando la ventana del navegador.
+echo.
+call opencode providers login
+echo.
+
+:: =====================================================
+:: INICIAR SERVIDOR
+:: =====================================================
+echo ====================================================
+echo    CONFIGURACION COMPLETADA
+echo ====================================================
+echo.
+echo    INSTRUCCIONES:
+echo    1. Cierra y reabre tu editor (Antigravity/VS Code)
+echo    2. OpenChamber se conectara automaticamente
+echo    3. NO cierres esta ventana mientras trabajes
+echo.
+
+if !LMSTUDIO_STATUS! neq 0 (
+    echo ====================================================
+    echo    [AVISO] LM Studio no esta activo.
+    echo    Los modelos locales no apareceran hasta que:
+    echo    1. Abras LM Studio
+    echo    2. Actives el servidor en la pestana Developer
+    echo    3. Cargues al menos un modelo
+    echo    4. Reinicies este servidor (cierra y reabre el .bat)
+    echo ====================================================
+    echo.
+)
+
+echo [*] Iniciando servidor en puerto 54009...
+echo.
+call opencode serve --port 54009
+
+:: Prevencion de cierre
+echo.
+echo [i] El servidor se ha detenido.
+echo Presiona cualquier tecla para salir.
+pause >nul
